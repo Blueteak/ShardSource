@@ -7,7 +7,7 @@ Shard Source is an addon for tracking the source of Warlock Soul Shards. No long
 
 ### Soul Shard Names
 
-Readable mob names are saved directly. For any unreadable name, starting a Drain Soul channel triggers one self-whisper containing `%t`, before the target can die or be cleared. All shards from that channel share a pending record, which follows the soul into stones, demons, and returned shards. A readable reply from your own player GUID saves the name. Request tokens keep replies matched to the right capture. Restricted replies with readable chat-line IDs are retried for up to sixty seconds. If the target changed between capture and the name request, the whisper is skipped. Failed or unresolved whispers leave Unknown Soul. `/ssrc status` shows the latest result.
+Readable mob names are saved directly. For any unreadable name, starting a Drain Soul channel triggers one self-whisper containing `%t`, before the target can die or be cleared. All shards from that channel share a pending record, which follows the soul into stones, demons, and returned shards. A readable reply from your own player GUID saves the name. Request tokens keep replies matched to the right capture. Restricted replies with readable chat-line IDs are retried for up to ten minutes. If the target changed between capture and the name request, the whisper is skipped. Failed or unresolved whispers leave Unknown Soul. `/ssrc status` shows the latest result.
 ![](https://i.imgur.com/gRUvWG4.png)
 
 Each soul shard you collect will retain information about what enemy it came from, color-coded to how powerful the enemy was. Ordinary creatures four or more levels below you are poor quality souls. Elite and rare-elite souls stay green when below your level, same-level player souls are epic, and boss souls are legendary!
@@ -54,3 +54,30 @@ For an experimental chat-history name lookup, use `/ssrc chatprobe arm`, then ma
 ## Publishing
 
 CurseForge packages this repository using `.pkgmeta` and Git version tags. See [RELEASING.md](RELEASING.md) for setup and publishing instructions.
+
+### Encounter recovery experiment
+
+Before pulling, run `/ssrc recovery start`. The next 20 player channel starts capture target names and GUIDs in session memory, test full-name and GUID lookups, and check boss-unit names plus whether those units match the target. `/ssrc recovery sample` also captures the current target manually while sampling is enabled. Secret values are checked before use; they are never saved to disk or used to assign a soul name.
+
+Self-whisper requests and captured chat-line retention now last ten minutes in normal tracking too, allowing recovery after a long encounter. Run `/ssrc recovery` during the fight and again afterward without reloading. It retries whisper recovery and compares the captured values with fresh GUID lookups. `/ssrc trace` also records encounter-event name readability. A readable encounter or boss name alone does not identify an add's soul.
+
+`/ssrc recovery stop` stops sampling. Whisper requests retain their ten-minute deadline. Reload clears samples and disables the experiment. Run `/ssrc recovery start` again to clear samples for a new test.
+
+
+Dungeon boss recovery is automatic. ShardSource first uses a readable cast target or target name. When those are hidden, it checks the game's boss flag and boss units during Drain Soul. A confirmed boss can take the encounter title from the pull, encounter end, or boss kill. In a multi-boss fight that title can be shared. When the captured creature ID matches a member listed at encounter end, the individual creature name takes priority.
+
+When the client hides the target identity in a five-player dungeon, ShardSource uses the boss name if Drain Soul ends within 1.5 seconds of a named boss kill and a shard from that channel arrives within 3 seconds of the kill. The shard displays the usual title, such as **Magistrate Barthilas's Soul**. A readable target name or self-whisper can still update the source during the session.
+
+After a kill, `/ssrc status` lists the bag and slot of each shard named from kill timing and counts it among the named shards. Bag 0 is the backpack. Previously saved Unknown shards have no kill timing to match.
+
+In Alterac Valley, ShardSource recognizes Vanndar Stormpike and Drek'Thar by NPC ID when available. When the target identity is hidden, it checks which side won, where you channeled Drain Soul, and when the shard arrived. On a win, a drain at the opposing general's keep or on a target flagged as a boss uses the same 1.5-second channel-stop and 3-second shard windows as a dungeon kill. A readable player target or a different NPC ID rules out this fallback.
+
+In battlegrounds, a readable Drain Soul cast-target name can identify a player even when the cast ID is hidden. ShardSource pairs that cast with the next recognized Drain Soul channel within two seconds on the same selected target. If the name is hidden but the selected player's GUID is readable, ShardSource looks up that exact player and retries as the scoreboard or restrictions change. An Unknown shard can gain its name at match end. Reloading clears pending lookups. If the client hides both the victim's name and GUID and the self-whisper yields no name, the shard stays Unknown.
+
+### Automatic spawned-add capture
+
+Drain Soul on a normal action button now attempts its tokenized self-whisper directly from the action press. No special macro is required. The next recognized Drain Soul channel must start within two seconds against the unchanged target to use that capture. Macro actions retain channel-event capture because their targeting may differ from the current target.
+
+Both incoming and outgoing copies of the self-whisper are checked, with token and player-GUID validation. Restricted copies with readable chat-line IDs are retried automatically after restriction changes for up to ten minutes. Successful replies update the shared soul record, including shards already created from that channel.
+
+Spawned-add recovery is still unverified: the manual keypress experiment remained Unknown. Automatic input hooks remove the manual step, and the outgoing message provides another possible recovery source, but neither guarantees a readable name. If the client blocks the message or its contents remain secret, the soul remains Unknown.
