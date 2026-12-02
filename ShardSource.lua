@@ -1,6 +1,5 @@
 local addonName = ...
-local addonVersion = C_AddOns.GetAddOnMetadata(addonName, "Version")
-if not addonVersion or addonVersion:find("@", 1, true) then addonVersion = "development" end
+local settingsCategory
 local TRACKING_REVISION = "2026-11-29.7"
 local frame = CreateFrame("Frame")
 local SHARD_ID, PREFIX, UNKNOWN_SOUL = 6265, "ShardSrc", "Unknown"
@@ -136,8 +135,14 @@ local function ChatAllowed()
             == Enum.AddOnRestrictionState.Inactive
 end
 
-local function Emote(message)
-    if Shards.UseEmotes and ChatAllowed() then
+local function EmotesEnabled(kind)
+    if kind == "demon" then return Shards.demonEmotes end
+    if kind == "summon" then return Shards.summoningEmotes end
+    return Shards.UseEmotes
+end
+
+local function Emote(kind, message)
+    if EmotesEnabled(kind) and ChatAllowed() then
         C_ChatInfo.SendChatMessage(message, "EMOTE")
     end
 end
@@ -495,7 +500,7 @@ local function InitSpells()
 end
 
 local function OutdoorSummonEmote(kind, spell, target)
-    if not Shards.UseEmotes or not ChatAllowed() or GetTime() < nextOutdoorEmote then return end
+    if not EmotesEnabled(kind) or not ChatAllowed() or GetTime() < nextOutdoorEmote then return end
     -- Predict only the announcement. Actual consumption still determines saved sources.
     for bag = 0, NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS do
         for slot = 1, C_Container.GetContainerNumSlots(bag) do
@@ -505,9 +510,9 @@ local function OutdoorSummonEmote(kind, spell, target)
                 local source = guid and RecordedSource(Shards.sources[guid], sessionSouls[guid]) or UNKNOWN_SOUL
                 nextOutdoorEmote = GetTime()+10
                 if kind == "summon" then
-                    Emote("begins summoning " .. (target or "a player") .. " using the soul of " .. SoulName(source) .. ".")
+                    Emote(kind, "begins summoning " .. (target or "a player") .. " using the soul of " .. SoulName(source) .. ".")
                 else
-                    Emote("begins summoning a " .. (demonTypes[spell] or "demon") .. " using the soul of " .. SoulName(source) .. ".")
+                    Emote(kind, "begins summoning a " .. (demonTypes[spell] or "demon") .. " using the soul of " .. SoulName(source) .. ".")
                 end
                 return
             end
@@ -605,17 +610,17 @@ local function ApplyAction(action, source, soul)
             BindDemonSource()
         end
         if not action.startEmote then
-            Emote("used the soul of " .. SoulName(source) .. " to cast " .. action.spell .. ".")
+            Emote(action.kind, "used the soul of " .. SoulName(source) .. " to cast " .. action.spell .. ".")
         end
     elseif action.kind == "summon" then
         if not action.startEmote then
-            Emote("began summoning " .. (action.target or "a player") .. " using the soul of " .. SoulName(source) .. ".")
+            Emote(action.kind, "began summoning " .. (action.target or "a player") .. " using the soul of " .. SoulName(source) .. ".")
         end
         SendSource("Smmn", source, action.target)
     elseif action.kind == "shatter" then
-        Emote("shattered the soul of " .. SoulName(source) .. ", fading into the background.")
+        Emote(action.kind, "shattered the soul of " .. SoulName(source) .. ", fading into the background.")
     elseif action.kind == "ritual" then
-        Emote("brought forth a Soulwell, filled with the essence of " .. SoulName(source) .. ".")
+        Emote(action.kind, "brought forth a Soulwell, filled with the essence of " .. SoulName(source) .. ".")
     end
     Debug(action.kind .. " used " .. SoulName(source))
 end
@@ -951,6 +956,24 @@ local function TooltipShardGUID(tooltip, data)
     if PlainString(data.guid) then return data.guid end
 end
 
+local function WithoutColor(text)
+    return (text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
+end
+
+local creatorPrefix, creatorSuffix = WithoutColor(ITEM_CREATED_BY or "<Made by %s>"):match("^(.-)%%s(.-)$")
+
+local function HideShardCreator(tooltip, line)
+    if not Shards.hideShardCreator or not creatorPrefix or tooltip:IsForbidden() then return end
+    if not C_RestrictedActions.CheckAllowProtectedFunctions(tooltip, true) then return end
+    local info = tooltip:GetProcessingTooltipInfo()
+    local data = ReadableTable(info) and info.tooltipData
+    if not ReadableTable(data) or not Readable(data.type) or data.type ~= Enum.TooltipDataType.Item
+        or not Readable(data.id) or data.id ~= SHARD_ID then return end
+    if not ReadableTable(line) or not PlainString(line.leftText) then return end
+    local text = WithoutColor(line.leftText)
+    return text:sub(1, #creatorPrefix) == creatorPrefix and text:sub(#text - #creatorSuffix + 1) == creatorSuffix
+end
+
 local function ItemTooltip(tooltip, data)
     if not ready or tooltip:IsForbidden() or not ReadableTable(data) or not Readable(data.id) then return end
     if not C_RestrictedActions.CheckAllowProtectedFunctions(tooltip, true) then return end
@@ -1113,7 +1136,7 @@ local function SpellEvent(event, unit, castGUID, spellID)
         end
         if kind == "protect" then
             local source = Shards.soulStoneSrc
-            Emote("protected " .. (target or "a player") .. " using the soul of " .. SoulName(source) .. ".")
+            Emote(kind, "protected " .. (target or "a player") .. " using the soul of " .. SoulName(source) .. ".")
             SendSource("SStone", source, target)
             Shards.soulStoneSrc = UNKNOWN_SOUL
             stoneSoul = nil
@@ -1279,6 +1302,22 @@ local function DungeonEvent(event, ...)
     end
 end
 
+local function RegisterSettings()
+    settingsCategory = Settings.RegisterVerticalLayoutCategory("Shard Source")
+    local function Checkbox(key, label, default, description)
+        local setting = Settings.RegisterAddOnSetting(settingsCategory, "ShardSource_" .. key, key,
+            Shards, Settings.VarType.Boolean, label, default)
+        Settings.CreateCheckbox(settingsCategory, setting, description)
+        return setting
+    end
+    Checkbox("demonEmotes", "Demon summoning emotes", true, "Announce the soul used to summon a demon.")
+    Checkbox("summoningEmotes", "Ritual of Summoning emotes", true, "Announce the soul used to summon a player.")
+    local footer = Checkbox("hideShardCreator", "Hide creator on Soul Shards", false,
+        "Hide the <Made by Character Name> line on Soul Shard tooltips.")
+    footer:SetValueChangedCallback(RefreshBags)
+    Settings.RegisterAddOnCategory(settingsCategory)
+end
+
 local function LoadAddon()
     Shards = type(Shards) == "table" and Shards or {}
     Shards.sources = type(Shards.sources) == "table" and Shards.sources or {}
@@ -1289,6 +1328,9 @@ local function LoadAddon()
     Shards.pendingSources, Shards.lastRecoveryStatus, Shards.logoutRecovery = nil, nil, nil
     loadedSourceStatus = SavedSourceStatus()
     if Shards.UseEmotes == nil then Shards.UseEmotes = true end
+    if Shards.demonEmotes == nil then Shards.demonEmotes = Shards.UseEmotes end
+    if Shards.summoningEmotes == nil then Shards.summoningEmotes = Shards.UseEmotes end
+    RegisterSettings()
     Shards.healthStoneSrc = StripRaidMarkers(Shards.healthStoneSrc) or UNKNOWN_SOUL
     Shards.soulStoneSrc = StripRaidMarkers(Shards.soulStoneSrc) or UNKNOWN_SOUL
     if not ReadableTable(Shards.demon) or not PlainString(Shards.demon.guid)
@@ -1303,11 +1345,12 @@ local function LoadAddon()
         addFilter("CHAT_MSG_WHISPER", FilterSoulWhisper)
         addFilter("CHAT_MSG_WHISPER_INFORM", FilterSoulWhisper)
     end
+    TooltipDataProcessor.AddLinePreCall(TooltipDataProcessor.AllTypes, HideShardCreator)
     TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, ItemTooltip)
     TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Unit, DemonTooltip)
     InitSpells()
     ready = true
-    print("Loaded |cffa335ee[ShardSource]|r " .. addonVersion .. " for WoW Forever.")
+    print("Loaded |cffa335ee[Shard Source]|r - settings /ssrc")
 end
 
 frame:SetScript("OnEvent", function(_, event, ...)
@@ -1472,8 +1515,12 @@ SLASH_SHARDSOURCE1, SLASH_SHARDSOURCE2 = "/shardsrc", "/ssrc"
 SlashCmdList.SHARDSOURCE = function(message)
     if not ready then return end
     message = strtrim(message):lower()
-    if message == "emote" then
+    if message == "" then
+        Settings.OpenToCategory(settingsCategory:GetID())
+    elseif message == "emote" then
         Shards.UseEmotes = not Shards.UseEmotes
+        Settings.SetValue("ShardSource_demonEmotes", Shards.UseEmotes)
+        Settings.SetValue("ShardSource_summoningEmotes", Shards.UseEmotes)
         print("ShardSource emotes: " .. (Shards.UseEmotes and "on" or "off"))
     elseif message == "debug" then
         Shards.debug = not Shards.debug

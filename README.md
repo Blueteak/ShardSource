@@ -32,10 +32,10 @@ If a tracked demon despawns and returns a Soul Shard, that shard keeps the demon
 Even if you're not a warlock, you can still get value out of this addon! Healthstones that are traded to you and Soulstone Resurrection will show what soul the warlock used to create those items.
 
 ## Slash Commands
-Commands start with `/ssrc` or `/shardsrc` interchangably.
+Type `/ssrc` or `/shardsrc` to open settings for your character. Demon summons and Ritual of Summoning each have an emote checkbox. Both start with your previous emote setting and default to on for new characters. Check **Hide creator on Soul Shards** to hide the `<Made by Character Name>` line. It is visible by default.
 
 ```/ssrc emote```
-Toggles the public emoting part of the addon for summoning players/demons and using a soulstone on a player.
+Turns all public emotes on or off together, including both summoning checkboxes.
 
 ```/ssrc debug```
 Toggles logging of shard-based actions, useful for debugging

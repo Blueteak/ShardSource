@@ -30,7 +30,7 @@ Tags containing `alpha` produce Alpha files, tags containing `beta` produce Beta
 ## What the packager does
 
 - `.pkgmeta` puts the addon in a folder named `ShardSource`, matching `ShardSource.toc`.
-- The tag replaces the version token in `ShardSource.toc`. The addon reads that version for its loading message and `/ssrc status`. An unpackaged checkout displays `development`.
+- The tag replaces the version token in `ShardSource.toc`.
 - `CHANGELOG.md` supplies the upload's release notes.
 - The generated archive includes the Lua file, TOC, changelog, and license. Repository instructions and dotfiles are excluded.
 
