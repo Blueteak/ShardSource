@@ -1,5 +1,3 @@
-# 2.0.5
+# 2.0.6
 
-Type `/ssrc` to open Shard Source settings. Demon summons and Ritual of Summoning now have separate emote checkboxes. Both inherit your character's previous emote setting.
-
-Check **Hide creator on Soul Shards** to hide the `<Made by Character Name>` line on shard tooltips. The line stays visible by default.
+New Soul Shards from PvP kills now save the player's first and last name when both are available, including names recovered from battlegrounds.

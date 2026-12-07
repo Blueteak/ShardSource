@@ -163,6 +163,22 @@ local function ValidSoulName(name)
     return PlainString(name) and name ~= UNKNOWN_SOUL and name ~= UNKNOWN and name ~= UNKNOWNOBJECT
 end
 
+local function SoulUnitName(first, surname)
+    first = StripRaidMarkers(first)
+    if not ValidSoulName(first) then return end
+    if ValidSoulName(surname) then return first .. " " .. surname, first end
+    return first
+end
+
+local function ReadTargetName()
+    local name, first = SoulUnitName(UnitName("target"))
+    -- The cache is cleared on every target change. Keep a surname read before combat.
+    if name and (not targetNameCache or name ~= targetNameCache.first) then
+        targetNameCache = { name=name, first=first }
+    end
+    if targetNameCache then return targetNameCache.name, targetNameCache.first end
+end
+
 local function BattlegroundTargetGUID(cached)
     if not battleground.active then return end
     local ok, guid = pcall(UnitGUID, "target")
@@ -173,17 +189,22 @@ local function BattlegroundTargetGUID(cached)
     end
 end
 
+local function BattlegroundPlayerName(guid, name)
+    if not guid or (name and name:find(" ", 1, true)) then return name end
+    local ok, first, surname = pcall(UnitNameFromGUID, guid)
+    if ok then name = SoulUnitName(first, surname) or name end
+    if (not name or not name:find(" ", 1, true)) and battleground.active
+        and C_PvP and C_PvP.GetScoreInfoByPlayerGuid then
+        local rowOK, row = pcall(C_PvP.GetScoreInfoByPlayerGuid, guid)
+        if rowOK and ReadableTable(row) and ValidSoulName(row.name) then return row.name end
+    end
+    return name
+end
+
 local function ResolveBattlegroundPlayers()
     for soul, guid in pairs(battleground.pending) do
         if soul.source == UNKNOWN_SOUL then
-            local ok, name = pcall(UnitNameFromGUID, guid)
-            if not ok or not ValidSoulName(name) then
-                name = nil
-                if battleground.active and C_PvP and C_PvP.GetScoreInfoByPlayerGuid then
-                    local rowOK, row = pcall(C_PvP.GetScoreInfoByPlayerGuid, guid)
-                    if rowOK and ReadableTable(row) then name = row.name end
-                end
-            end
+            local name = BattlegroundPlayerName(guid)
             if ValidSoulName(name) then
                 soul.source = name:gsub("[_:|]", "") .. "_" .. soul.details
                 battleground.status = "Battleground player matched by GUID: " .. name .. "."
@@ -440,14 +461,10 @@ local function ResolveEncounterSouls(encounter, name, units)
 end
 
 local function ReadTargetSoul(castTarget)
-    local name = StripRaidMarkers(UnitName("target"))
+    local targetName, first = ReadTargetName()
+    local name = targetName
     castTarget = StripRaidMarkers(castTarget)
-    if ValidSoulName(name) then
-        targetNameCache = { revision=targetRevision, name=name }
-    elseif targetNameCache and targetNameCache.revision == targetRevision then
-        name = targetNameCache.name
-    end
-    if ValidSoulName(castTarget) then
+    if ValidSoulName(castTarget) and castTarget ~= first then
         if ValidSoulName(name) and name ~= castTarget then
             -- A focus or mouseover cast can have a different target and quality.
             lastSourceStatus = "Drain Soul cast target: " .. castTarget
@@ -464,7 +481,10 @@ local function ReadTargetSoul(castTarget)
     local kind = "Unknown"
     if Readable(isPlayer) then kind = isPlayer and "Player" or "Creature" end
     local playerGUID = BattlegroundTargetGUID(battleground.targetGUID)
-    if playerGUID then kind = "Player" end
+    if playerGUID then
+        kind = "Player"
+        if targetName then name = BattlegroundPlayerName(playerGUID, name) end
+    end
     if kind == "Player" then
         local _, class = UnitClass("target")
         rank = PlainString(class) and class or "unknown"
@@ -823,10 +843,9 @@ local function RefreshBags()
 end
 
 local function ResolveSoulWhispers()
-    ResolveBattlegroundPlayers()
     local soul = drain and drain.soul
     if soul and (soul.source == UNKNOWN_SOUL or soul.encounterTitle or soul.killInferred) and soul.targetRevision == targetRevision then
-        local name = StripRaidMarkers(UnitName("target"))
+        local name = BattlegroundPlayerName(soul.playerGUID, ReadTargetName())
         if ValidSoulName(name) then
             soul.source = name:gsub("[_:|]", "") .. "_" .. soul.details
             if soul.killInferred then lastBossStatus = "Drain target confirmed by its name: " .. name end
@@ -834,6 +853,7 @@ local function ResolveSoulWhispers()
             lastSourceStatus = "Drain Soul target became readable: " .. name
         end
     end
+    ResolveBattlegroundPlayers()
     -- Combat can restrict the whisper event even after the send succeeds. Retain
     -- readable line IDs and re-read both text and sender when restrictions lift.
     for lineID, expires in pairs(whisperLines) do
@@ -1251,8 +1271,7 @@ local function DungeonEvent(event, ...)
         endedEncounter = nil
         local encounterName = StripRaidMarkers(name)
         activeEncounter = { id=Readable(id) and id or nil, name=ValidSoulName(encounterName) and encounterName or nil, souls={} }
-        local targetName = StripRaidMarkers(UnitName("target"))
-        if ValidSoulName(targetName) then targetNameCache = { revision=targetRevision, name=targetName } end
+        ReadTargetName()
         -- A drain can pull the boss before the encounter starts.
         if drain and not drain.stopped and drain.soul and drain.soul.targetRevision == targetRevision then TrackEncounterDrain() end
         if recoveryTest then Debug(event .. " name=" .. IdentityState(name) .. (PlainString(name) and ": " .. name or "")) end
@@ -1381,8 +1400,7 @@ frame:SetScript("OnEvent", function(_, event, ...)
         pressedDrain = nil
         targetNameCache = nil
         battleground.targetGUID = BattlegroundTargetGUID()
-        local name = StripRaidMarkers(UnitName("target"))
-        if ValidSoulName(name) then targetNameCache = { revision=targetRevision, name=name } end
+        ReadTargetName()
     elseif event == "BAG_UPDATE_DELAYED" or event == "PLAYER_REGEN_ENABLED" then
         QueueScan()
     elseif event == "PVP_MATCH_COMPLETE" then
